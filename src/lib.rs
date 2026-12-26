@@ -29,55 +29,49 @@ pub use scan::touched;
 
 use std::io;
 
-/// Segments with a level of 4-bit codes: a level's header word carries its codes' bits beside its
-/// width. Readers of the format before refuse them by this word.
-const MAGIC: u64 = u64::from_le_bytes(*b"PROVEN05");
-/// Segments whose levels are all int8: the format before 4-bit levels, its header word for a level
-/// its width alone, laid out as `MAGIC`'s with every level at 8 bits. Builds with no level of 4
-/// bits still write it, byte for byte as before, so readers of that format still read them.
-const MAGIC_04: u64 = u64::from_le_bytes(*b"PROVEN04");
+// The marks a segment starts with. The numbers begin at 4 and have a gap: 1 to 3, 6 and 7 were
+// layouts of the time when this crate was named proven, which nothing writes or reads any more.
+
+/// Segments in sections with a level of 4-bit codes: a level's header word carries its codes' bits
+/// beside its width.
+const MAGIC: u64 = u64::from_le_bytes(*b"CALIPR05");
+/// Segments in sections whose levels are all int8: a level's header word is its width alone, laid
+/// out as `MAGIC`'s with every level at 8 bits.
+const MAGIC_04: u64 = u64::from_le_bytes(*b"CALIPR04");
 /// Segments whose rows lie in records: each row's numbers for every level, then its codes for
-/// every level, side by side (see `layout`), where the other formats keep a section a level. A
-/// search reads the levels of a row past its sketch from one page, not a page a level. Level words
-/// are `MAGIC`'s. Builds with sketches wrote it before `MAGIC_08`; it is read as before.
-const MAGIC_06: u64 = u64::from_le_bytes(*b"PROVEN06");
-/// `MAGIC_06`'s layout with read checks: four more sections after its table's (`check`), holding
-/// a checksum for every unit of bytes a search reads (CRC-32C, or sums for the rows, sketch blocks
-/// and centres: `CheckKind`), which a search checks as it reads the unit.
-/// Its first 12 + 4 levels sections are `MAGIC_06`'s, byte for byte: a reader of that format reads
-/// it as such if the magic says so (and checks nothing). Builds wrote it before `MAGIC_09`.
-const MAGIC_07: u64 = u64::from_le_bytes(*b"PROVEN07");
-/// Segments whose rows lie in records as in `MAGIC_06` (its 12 + 4 levels sections, laid out the
-/// same), and whose rows' first level lies a second time in two sections of its own after them,
-/// its codes and its numbers row after row as in `MAGIC_04`. A search that sweeps the first level
+/// every level, side by side (see `layout`), where the layouts in sections keep a section a level.
+/// A search reads the levels of a row past its sketch from one page, not a page a level. The rows'
+/// first level lies a second time in two sections of its own after the 12 + 4 levels others, its
+/// codes and its numbers row after row as in `MAGIC_04`. A search that sweeps the first level
 /// of whole lists (an exact search, one that proves, a list read before there is a bar) reads it
 /// there: in the records those 144 bytes a row (Cohere's embeddings) lie among 560, and an exact
 /// search that read them there took 2.4 times as long. A search reads a row past its sketch, and a
 /// row past its first level, from its record: every level of it from one page. Level words are
 /// `MAGIC`'s. Builds with sketches write it.
-const MAGIC_08: u64 = u64::from_le_bytes(*b"PROVEN08");
-/// `MAGIC_08`'s layout with read checks, as `MAGIC_07` is `MAGIC_06`'s: the same four sections,
-/// after its table's 14 + 4 levels (which are `MAGIC_08`'s, byte for byte), the same units with
-/// the same checksums. A row's first level is one unit in both its places, which hold the same
-/// bytes: one checksum, checked in whichever place a search reads it.
-const MAGIC_09: u64 = u64::from_le_bytes(*b"PROVEN09");
+const MAGIC_08: u64 = u64::from_le_bytes(*b"CALIPR08");
+/// `MAGIC_08`'s layout with read checks: four more sections after its table's 14 + 4 levels (which
+/// are `MAGIC_08`'s, byte for byte), holding a checksum for every unit of bytes a search reads
+/// (CRC-32C, or sums for the rows, sketch blocks and centres: `CheckKind`), which a search checks
+/// as it reads the unit (`check`). A row's first level is one unit in both its places, which hold
+/// the same bytes: one checksum, checked in whichever place a search reads it.
+const MAGIC_09: u64 = u64::from_le_bytes(*b"CALIPR09");
 /// `MAGIC_09`'s layout (its table's sections, byte for byte, the read checks' four included) and
 /// one more section after them: the basis's int16 copy (`scan::ShortBasis`: its proved |E|, a
 /// scale a row, the codes), which the build makes from the f32 basis
 /// (`BuildOptions::short_basis`) and the read checks cover (`check::SHORT_BASIS`). A search that may
 /// rotate with it reads it once its host has locked its pages and the kernel has checked it
 /// (`Segment::trust_short_basis`). Readers of `MAGIC_09` refuse it by its magic.
-const MAGIC_10: u64 = u64::from_le_bytes(*b"PROVEN10");
+const MAGIC_10: u64 = u64::from_le_bytes(*b"CALIPR10");
 /// Header words before the section table.
 const FIXED: usize = 24;
 const MAX_LEVELS: usize = 8;
 
 /// Every magic this reader reads.
-const MAGICS: [u64; 7] = [MAGIC, MAGIC_04, MAGIC_06, MAGIC_07, MAGIC_08, MAGIC_09, MAGIC_10];
+const MAGICS: [u64; 5] = [MAGIC, MAGIC_04, MAGIC_08, MAGIC_09, MAGIC_10];
 
 /// Whether a segment of this magic keeps read checks.
 fn checked_magic(magic: u64) -> bool {
-    magic == MAGIC_07 || magic == MAGIC_09 || magic == MAGIC_10
+    magic == MAGIC_09 || magic == MAGIC_10
 }
 
 /// Sections in the table of a segment of this magic and `nl` levels: its layout's, then the read
@@ -91,7 +85,7 @@ pub(crate) fn table_sections(magic: u64, nl: usize) -> usize {
 /// reencoder of its model, so a segment made again has the build's format and length.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum CheckKind {
-    /// None: a segment of a format before `MAGIC_07`, or built without `checks`.
+    /// None: a segment in sections, or built without `checks`.
     None,
     /// A CRC-32C of every unit a search reads.
     Crc,
@@ -178,7 +172,7 @@ pub struct Segment<'a> {
     /// The centres' leading coordinates again, made by the first `encode` that may use them
     /// (`scan::Lead`): held here, never stored. (Made only where a kernel reads them: x86.)
     pub(crate) lead: std::sync::OnceLock<Option<scan::Lead>>,
-    /// The stored checksums of what a search reads (`MAGIC_09`, `MAGIC_07`), if the segment keeps them.
+    /// The stored checksums of what a search reads (`MAGIC_09`), if the segment keeps them.
     pub(crate) checks: Option<check::Checks<'a>>,
     /// The process that checked the stored basis once while its host kept it from changing
     /// (`Segment::trust_basis`), or 0: that process's searches read the basis without checking it
@@ -237,8 +231,7 @@ pub(crate) struct Level<'a> {
     /// Rows.
     pub n: usize,
     /// Bytes from a row's codes to the next row's: `bytes()` where the level's codes lie in a
-    /// section of their own, a row's record where a row's levels lie together (`MAGIC_06`,
-    /// `MAGIC_08`).
+    /// section of their own, a row's record where a row's levels lie together (`MAGIC_08`).
     pub stride: usize,
     /// The same for the numbers, in fours of floats: 1, or a record's sixteenths.
     pub mstride: usize,
@@ -303,7 +296,7 @@ pub(crate) fn unpack4(packed: &[i8], out: &mut [i8]) {
     }
 }
 
-/// Bytes of a row's record (`MAGIC_06`, `MAGIC_08`) whose levels keep `code_bytes` bytes of codes
+/// Bytes of a row's record (`MAGIC_08`) whose levels keep `code_bytes` bytes of codes
 /// each: four floats of numbers a level, then the codes, rounded up to 16 bytes.
 pub(crate) fn record_bytes(code_bytes: impl Iterator<Item = usize>) -> usize {
     code_bytes.map(|w| 16 + w).sum::<usize>().next_multiple_of(16)
@@ -356,14 +349,14 @@ pub fn ids_at(head: &[u8]) -> io::Result<(usize, usize)> {
 pub const HEAD_BYTES: usize = 8 * (FIXED + 14);
 
 /// Whether the segment that starts with `head` (its first 8 bytes at least) keeps read checks, by
-/// its magic (`PROVEN07`, `PROVEN09` or `PROVEN10`; `Segment::checked` once it is read): for a host that keeps
+/// its magic (`CALIPR09` or `CALIPR10`; `Segment::checked` once it is read): for a host that keeps
 /// data of its own beside the segment, with checksums of its own only where the segment's searches
 /// check what they read, and must know which before it reads the segment.
 pub fn checks_at(head: &[u8]) -> bool {
     head.get(..8).is_some_and(|m| checked_magic(u64::from_le_bytes(m.try_into().unwrap())))
 }
 
-/// Makes a segment's read checks (`MAGIC_07`, `MAGIC_09`, `MAGIC_10`) again, of the kind it has, after its host
+/// Makes a segment's read checks (`MAGIC_09`, `MAGIC_10`) again, of the kind it has, after its host
 /// changed bytes they cover: a host that builds with each row named by its place and writes its own
 /// ids in after (at `ids_at`) calls this next, or every search that reads a row's last level
 /// reports it damaged. Bytes it writes the checks over are trusted as they are. A segment without
@@ -382,14 +375,14 @@ pub fn reseal(bytes: &mut [u8]) -> io::Result<()> {
 
 impl<'a> Segment<'a> {
     /// Reads a segment from bytes aligned to 8. Checks the header and that every array fits; reads
-    /// nothing else. A segment with read checks (`MAGIC_07`, `MAGIC_09`, `MAGIC_10`) has its header and section
+    /// nothing else. A segment with read checks (`MAGIC_09`, `MAGIC_10`) has its header and section
     /// table checked against their checksum here (once: what is read of them is kept), and every
     /// other unit when a search reads it (`Scratch::damage`).
     pub fn from_bytes(bytes: &'a [u8]) -> io::Result<Self> {
         Self::parse(bytes, true)
     }
 
-    /// Whether the segment keeps read checks (`MAGIC_07`, `MAGIC_09`, `MAGIC_10`): its searches check what
+    /// Whether the segment keeps read checks (`MAGIC_09`, `MAGIC_10`): its searches check what
     /// they read.
     pub fn checked(&self) -> bool {
         self.checks.is_some()
@@ -557,10 +550,8 @@ impl<'a> Segment<'a> {
     /// `first_level_past_sketches`.
     ///
     /// Where a row's levels lie together in a record (segments with sketches), every row is read
-    /// past its sketch, row by row: the records are all read at random. Where the segment keeps the
-    /// first level in sections of its own too (`MAGIC_08`), those are read list by list only, and
-    /// are not named; in the format before (`MAGIC_06`), a list read whole is read from the records
-    /// and asked for as a range by a search that asks.
+    /// past its sketch, row by row: the records are all read at random. The first level's own
+    /// sections there (`MAGIC_08`) are read list by list only, and are not named.
     pub fn read_by_row(&self) -> Vec<&[u8]> {
         let mut out = vec![crate::build::bytes_of(self.ids), crate::build::bytes_of(self.copies.ids)];
         if let Some(records) = self.records() {
@@ -574,7 +565,7 @@ impl<'a> Segment<'a> {
         out
     }
 
-    /// The rows' records, where a row's levels lie together (`MAGIC_06`, `MAGIC_08`): every row's
+    /// The rows' records, where a row's levels lie together (`MAGIC_08`): every row's
     /// numbers and codes, row after row.
     pub fn records(&self) -> Option<&'a [u8]> {
         self.records

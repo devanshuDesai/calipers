@@ -26,7 +26,7 @@ use crate::{bad, CheckKind, Copies, Level, Metric, Segment, Sketch, FIXED, MAGIC
 use std::io;
 
 /// Begins a model's tail.
-const TAIL: u64 = u64::from_le_bytes(*b"PRVMODEL");
+const TAIL: u64 = u64::from_le_bytes(*b"CALMODEL");
 /// The latest version of the model's tail this kernel writes and reads (it writes version 1 for a
 /// segment without read checks, and reads both).
 pub const MODEL_VERSION: u64 = 2;

@@ -54,9 +54,8 @@ impl<'s> Segment<'s> {
         let dp = widths.iter().sum::<usize>() as u64;
         let head = [0, rows.len() as u64, self.d as u64, dp, lists as u64, self.cd as u64, widths.len() as u64, self.metric as u64];
         // (rows in records where there are sketches, the first level again in sections of its own,
-        // as the build lays them out: a segment of the format before, without them, is folded into
-        // this one; read checks of the segment's kind, so a fold keeps its format: PROVEN08 stays
-        // PROVEN08)
+        // as the build lays them out, also where the segment has a section a level; read checks of the segment's kind, so a fold keeps its format: CALIPR08 stays
+        // CALIPR08)
         let laid = if sk > 0 { Layout::FirstTwice } else { Layout::Sections };
         // (the int16 copy of the basis where the segment keeps one: copied where it matches its
         // checksum, else made again from the basis, so that damage there is not sealed over)

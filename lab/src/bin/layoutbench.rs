@@ -34,8 +34,7 @@ fn load(path: &str, unchecked: bool) -> (Vec<u64>, usize) {
     unsafe { std::ptr::copy_nonoverlapping(bytes.as_ptr(), w.as_mut_ptr().cast::<u8>(), bytes.len()) };
     if unchecked {
         w[0] = match &w[0].to_le_bytes() {
-            b"PROVEN09" => u64::from_le_bytes(*b"PROVEN08"),
-            b"PROVEN07" => u64::from_le_bytes(*b"PROVEN06"),
+            b"CALIPR09" => u64::from_le_bytes(*b"CALIPR08"),
             _ => panic!("{path}: the segment keeps no read checks"),
         };
     }

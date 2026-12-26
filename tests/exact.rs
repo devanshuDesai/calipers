@@ -841,7 +841,7 @@ fn the_half_basis_switch_changes_no_proof_and_keeps_bounds_true() {
 #[test]
 fn the_short_basis_switch_changes_no_proof_and_keeps_bounds_true() {
     // On a machine with an int16 kernel, a search asked to rotates with the int16 copy of the
-    // basis that the build stored (PROVEN10), once the host trusts it, proofs included: the same
+    // basis that the build stored (CALIPR10), once the host trusts it, proofs included: the same
     // rows come back from a proof (its bounds a little wider), each row handed back holds its true
     // distance, and recall moves by little.
     for (n, d, metric) in [(6000, 96, Metric::L2), (4000, 200, Metric::Cosine), (3000, 768, Metric::Cosine)] {
@@ -1254,7 +1254,7 @@ fn records_and_sections_give_the_same_answers() {
         // the same bytes, and the fold of records with them keeps them)
         let (fa, fb, fc) = (fold(&a), fold(&b), fold(&c));
         assert!(fc == fb, "a fold of records and one of sections differ ({d} dimensions)");
-        assert!(fa[..8] == *b"PROVEN09" && fb[..8] == *b"PROVEN08", "a fold keeps the read checks it had");
+        assert!(fa[..8] == *b"CALIPR09" && fb[..8] == *b"CALIPR08", "a fold keeps the read checks it had");
         for bytes in [&fa, &fb] {
             let folded = aligned(bytes);
             let f = segment(&folded);

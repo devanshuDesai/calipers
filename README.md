@@ -3,12 +3,12 @@
 A nearest-neighbour search kernel whose answers come with bounds: every row it returns carries a
 lower and an upper bound on its true distance, and a search of every list returns a set that
 provably holds the true top k. It is built to be hosted: it holds no files, locks or vectors, and
-reads a segment from bytes the host owns. [`pg_calipers`](https://github.com/devanshuDesai/pg_proven)
+reads a segment from bytes the host owns. [`pg_calipers`](https://github.com/devanshuDesai/pg_calipers)
 hosts it as a Postgres index access method for pgvector columns. Measurements against pgvector
 HNSW, VectorChord, PRISM and pgvectorscale, and what it does worse, are in the benchmark repository's [`research/vec/REPORT.md`](https://github.com/devanshuDesai/open-search-bench/blob/main/research/vec/REPORT.md).
 
-This crate was named `proven` until December 2026. Segments still begin with the format marks of that time (`PROVEN04` to
-`PROVEN10`), so the two names read and write the same bytes.
+This crate was named `proven` until December 2026. Its segments then began with other marks, and this version does not read them:
+build such a segment again.
 
 ## How it works
 
@@ -40,8 +40,8 @@ For a query, those numbers bound a row's true distance from both sides after any
   (15.4 against 14.5 at 2,048 lists) and 18% more when it proves (26.7 against 22.7), of which a
   host that reads them nearest first and stops at the k-th scores 8% more (16.3 against 15.1),
   over 1,000 queries; on 10M rows the segment would be about 1 GB smaller. It is not the
-  default: a build without `bits` writes the segment it wrote before, byte for byte (format
-  PROVEN04), and one with a 4-bit level writes PROVEN05, which earlier versions refuse.
+  default. (In sections, a build without `bits` has the mark `CALIPR04` and one with a 4-bit level
+  `CALIPR05`.)
 
 A search scores the first level of every row of a list in one pass (16 int8 products per NEON
 instruction), drops each row whose lower bound is already above the k-th smallest upper bound seen,

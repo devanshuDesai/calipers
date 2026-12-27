@@ -150,7 +150,7 @@ const BATCH: usize = 512;
 /// times k of its rows (at least `FRONT_LEAST`), those its sketches allow most, to every level: the
 /// list's front rows. The bar they set then rules out the rest of the list by its sketches, as it
 /// does in the lists after it. Without this the first list's first level is read whole: in a
-/// segment of records (`MAGIC_06`), the whole list, 160 pages of the 10M Cohere index's lists of
+/// segment of records whose first level lies in them alone (a layout since replaced), the whole list, 160 pages of the 10M Cohere index's lists of
 /// 790 rows when not in memory. (The share each round may let through, `SEED_PAST_SHARE`, does not
 /// count the first list, as before.)
 const FRONT_PER_K: usize = 2;
@@ -380,7 +380,7 @@ impl Shape {
 }
 
 /// An `Extra`'s bytes (`Extra::to_bytes`) start with this word, then `EXTRA_VERSION`.
-const EXTRA_MAGIC: u64 = u64::from_le_bytes(*b"PROVEXT1");
+const EXTRA_MAGIC: u64 = u64::from_le_bytes(*b"CALIPEX1");
 const EXTRA_VERSION: u64 = 1;
 /// Header words before the levels' four each.
 const EXTRA_FIXED: usize = 9;
@@ -625,7 +625,7 @@ impl Extra {
     /// of them. A host writes them to a file once and every process maps it.
     ///
     /// The layout, little-endian throughout. A header of u64 words:
-    /// - 0: the magic `PROVEXT1` (its 8 bytes as they read); 1: the format version, 1;
+    /// - 0: the magic `CALIPEX1` (its 8 bytes as they read); 1: the format version, 1;
     /// - 2: rows; 3: lists; 4: the segment's dimension; 5: its metric (0 L2, 1 cosine);
     /// - 6: levels (nl); 7: sketch bytes a row (0 if the segment keeps no sketches);
     /// - 8: bmax, the largest |row - mean| of the rows (an f64's bits);
@@ -5373,7 +5373,7 @@ mod tests {
     }
 
     /// A level's rows moved into records `pad` bytes longer than they need (the numbers first, then
-    /// the codes, as `MAGIC_06` keeps them): the records as fours of floats, and their stride.
+    /// the codes, as `MAGIC_08` keeps them): the records as fours of floats, and their stride.
     fn in_records(codes: &[i8], meta: &[[f32; 4]], b: usize, pad: usize) -> (Vec<[f32; 4]>, usize) {
         let (n, rec) = (meta.len(), (16 + b + pad).next_multiple_of(16));
         let mut buf = vec![[0f32; 4]; n * rec / 16];
@@ -6851,7 +6851,7 @@ mod tests {
             refused(&b, &format!("{} against its checksum", EXTRA_SLOT_NAMES[slot]));
         }
         let w = |i: usize| u64::from_le_bytes(bytes[8 * i..][..8].try_into().unwrap());
-        change(0, b"PROVEXT2", "magic");
+        change(0, b"CALIPEX2", "magic");
         change(8, &2u64.to_le_bytes(), "version");
         for (i, what) in [(2, "rows"), (3, "lists"), (4, "dimensions"), (5, "metric"), (6, "levels"), (7, "sketch bytes")] {
             for v in [w(i) + 1, w(i).wrapping_sub(1), u64::MAX, 1 << 40, 1 << 61] {

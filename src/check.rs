@@ -1,5 +1,5 @@
 //! Read checks: a checksum for every unit of bytes a search reads, stored beside the segment
-//! (`MAGIC_09`, and in the format before `MAGIC_07`) and checked where the search reads the unit,
+//! (`MAGIC_09`) and checked where the search reads the unit,
 //! before its bytes decide anything.
 //!
 //! A host maps a segment from a file and trusts what the page cache hands it. Bytes that change
@@ -94,8 +94,8 @@ use std::sync::OnceLock;
 /// CRC-32C's polynomial, reflected.
 const POLY: u32 = 0x82F6_3B78;
 
-/// The check sections' place in the table: after the 14 + 4 nl sections of `MAGIC_08`, or the
-/// 12 + 4 nl of `MAGIC_06` (`build::Layout::sections`).
+/// The check sections' place in the table: after the 14 + 4 nl sections of `MAGIC_08`
+/// (`build::Layout::sections`).
 pub(crate) const SECTIONS: usize = 4;
 
 /// Slots of the `small` section (u64 each, the CRC in the low 32 bits).
@@ -132,7 +132,7 @@ pub(crate) const LIST_SKETCH: usize = 1;
 pub(crate) const LIST_FIRST: usize = 3;
 pub(crate) const SLOT_NAMES: [&str; 12] = ["mean", "basis", "steps", "centres' codes", "centres' numbers", "copies' rows", "header", "lists' offsets", "copies' offsets", "sketches' offsets", "ids", "int16 basis"];
 
-/// A segment's stored checksums (`MAGIC_09`, `MAGIC_07`).
+/// A segment's stored checksums (`MAGIC_09`).
 pub(crate) struct Checks<'a> {
     /// The sections read whole, by slot.
     pub small: &'a [u64],
@@ -1403,7 +1403,7 @@ pub(crate) fn seal(out: &mut [u8], kind: CheckKind) -> std::io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::build::{self, build, Layout};
+    use crate::build::{build, Layout};
     use crate::{BuildOptions, CheckKind, Damage, Metric, Scratch, Tail, Tolerance};
 
     /// Clustered rows with a decaying spectrum (as tests/exact.rs makes them).
@@ -1637,22 +1637,13 @@ mod tests {
     #[test]
     #[cfg_attr(miri, ignore = "builds of thousands of rows: tests/miri.rs reaches the same unsafe code on small ones")]
     fn a_damaged_byte_in_any_unit_a_search_reads_is_reported() {
-        damage_is_reported(false, Layout::FirstTwice);
+        damage_is_reported(false);
     }
 
     #[test]
     #[cfg_attr(miri, ignore = "builds of thousands of rows: tests/miri.rs reaches the same unsafe code on small ones")]
     fn a_damaged_byte_in_any_unit_a_search_reads_is_reported_with_lane_sums() {
-        damage_is_reported(true, Layout::FirstTwice);
-    }
-
-    /// In a segment of the format before (PROVEN07: the first level in the records alone), as in
-    /// the new one: every unit's damage reported, of either kind.
-    #[test]
-    #[cfg_attr(miri, ignore = "builds of thousands of rows: tests/miri.rs reaches the same unsafe code on small ones")]
-    fn a_damaged_byte_in_the_format_before_is_reported() {
-        damage_is_reported(false, Layout::Records);
-        damage_is_reported(true, Layout::Records);
+        damage_is_reported(true);
     }
 
     /// A basis trusted where it was sound (`trust_basis`): searches give the same answers as with
@@ -1763,9 +1754,9 @@ mod tests {
         }
     }
 
-    /// The basis's int16 copy (`BuildOptions::short_basis`, PROVEN10): stored with its proved
+    /// The basis's int16 copy (`BuildOptions::short_basis`, CALIPR10): stored with its proved
     /// bound and its checksum, the very copy `ShortMade` makes of the stored basis, beside the same
-    /// model and rows a build without it stores (PROVEN09, as before); read only once this process
+    /// model and rows a build without it stores (CALIPR09, as before); read only once this process
     /// trusts it (`trust_short_basis`), and then in place of the basis, which is no longer read or
     /// checked, with the same rows found (exact searches, of every list or under a filter); a
     /// damaged copy is not trusted and harms nothing (the f32 basis is used); folds keep it (copied
@@ -1780,11 +1771,11 @@ mod tests {
         let mut o = BuildOptions::default();
         (o.metric, o.lists, o.sketch) = (Metric::Cosine, 30, Some(32));
         let plain = words(&build(&rows, d, &ids, &o).unwrap());
-        assert_eq!(&view(&plain)[..8], b"PROVEN09");
+        assert_eq!(&view(&plain)[..8], b"CALIPR09");
         o.short_basis = true;
         let built = words(&build(&rows, d, &ids, &o).unwrap());
         let base = view(&built);
-        assert_eq!(&base[..8], b"PROVEN10");
+        assert_eq!(&base[..8], b"CALIPR10");
         let (seg, old) = (Segment::from_bytes(base).unwrap(), Segment::from_bytes(view(&plain)).unwrap());
         assert!(seg.basis == old.basis && seg.ids == old.ids && seg.mean == old.mean, "the same model and rows");
         let made = crate::scan::ShortMade::of(seg.basis, d).unwrap();
@@ -1846,7 +1837,7 @@ mod tests {
             let fold = from.fold(None, &[]);
             let mut out = vec![0u64; fold.len().div_ceil(8)];
             fold.write(&mut view_mut(&mut out)[..fold.len()]).unwrap();
-            assert_eq!(&view(&out)[..8], b"PROVEN10", "{name}");
+            assert_eq!(&view(&out)[..8], b"CALIPR10", "{name}");
             let folded = Segment::from_bytes(&view(&out)[..fold.len()]).unwrap();
             assert!(folded.short.as_ref().unwrap().raw == &made.section()[..] && folded.trust_short_basis(), "{name}: the sound copy");
         }
@@ -1867,21 +1858,18 @@ mod tests {
         assert_eq!(crate::Model::from_bytes(&view(&m_old)[..old.model_len()]).unwrap().segment_len(), view(&plain).len(), "a model without it makes none");
     }
 
-    /// The magic of the same bytes read without read checks: PROVEN07's is PROVEN06, PROVEN09's
-    /// PROVEN08.
+    /// The magic of the same bytes read without read checks: CALIPR09's is CALIPR08.
     fn unchecked_magic(magic: u64) -> u64 {
         match magic {
-            crate::MAGIC_07 => crate::MAGIC_06,
             crate::MAGIC_09 => crate::MAGIC_08,
             m => panic!("{:?} keeps no read checks", m.to_le_bytes()),
         }
     }
 
-    /// Rows laid out as `laid` says (in records, the first level again in sections of its own or
-    /// not), damage in each unit a search reads: the first level in a record (read past a sketch)
-    /// and as a sweep reads it (its own sections, or the record), a record's later levels, a copy,
+    /// Rows in records, the first level again in sections of its own: damage in each unit a search reads: the first level in a record (read past a sketch)
+    /// and as a sweep reads it (its own sections), a record's later levels, a copy,
     /// the rest.
-    fn damage_is_reported(sums: bool, laid: Layout) {
+    fn damage_is_reported(sums: bool) {
         let (n, d) = (6000, 160); // (more coordinates than the centres keep: no list leans, every list a guess reads is read by its sketches)
         let rows = data(n, d, 7);
         let ids: Vec<u64> = (0..n as u64).map(|i| 1000 + i).collect();
@@ -1891,12 +1879,12 @@ mod tests {
         o.lists = 60;
         o.sketch = Some(32);
         o.check_sums = sums;
-        let built = words(&build::build_as(&rows, d, &ids, &o, laid).unwrap());
+        let built = words(&build(&rows, d, &ids, &o).unwrap());
         let seg = Segment::from_bytes(view(&built)).unwrap();
         assert!(seg.checks.as_ref().unwrap().sums() == sums);
         assert!(seg.checked() && seg.sketch.is_some() && !seg.copies.ids.is_empty() && seg.levels.len() >= 3, "a segment with records, sketches, copies and checks");
         // (every level in the records; the first again in sections of its own, which sweeps read)
-        assert!(seg.levels.iter().all(|l| !l.dense_rows()) && seg.first_twice() == (laid == Layout::FirstTwice) && seg.swept[0].dense_rows() == seg.first_twice(), "{laid:?}");
+        assert!(seg.levels.iter().all(|l| !l.dense_rows()) && seg.first_twice());
         let (lists, nl) = (seg.lists(), seg.levels.len());
         // The query: row q of the data, at place p of the segment; a copy of some row is also damaged.
         let p = 123;
@@ -1912,7 +1900,7 @@ mod tests {
         (0..n).filter(|&r| r == p || r % 50 == 7).for_each(|r| few[r / 64] |= 1 << (r % 64));
         let by_row = |s: &Segment, sc: &mut Scratch| s.search(query, 5, 0, Tolerance::default(), Some(&few), sc);
         let base = view(&built);
-        // Undamaged: answers as the same bytes read without checks (the format before), and no damage.
+        // Undamaged: answers as the same bytes read without checks, and no damage.
         let mut sc = Scratch::default();
         let mut old = built.clone();
         old[0] = unchecked_magic(built[0]);
@@ -2371,8 +2359,8 @@ mod tests {
     }
 
     /// A segment's check kind (none, CRC, sums) is the build's, and its folds and the model's
-    /// reencoder keep it: a segment without checks (PROVEN08) made again from its model is the
-    /// same bytes, folded it is PROVEN08 again; one with checks of either kind (PROVEN09) made
+    /// reencoder keep it: a segment without checks (CALIPR08) made again from its model is the
+    /// same bytes, folded it is CALIPR08 again; one with checks of either kind (CALIPR09) made
     /// again is the same bytes, folded it keeps its kind. The model says the kind (a model of a segment
     /// with no checks is written as before, version 1).
     #[test]
@@ -2385,13 +2373,13 @@ mod tests {
             let mut o = BuildOptions::default();
             (o.lists, o.sketch, o.checks, o.check_sums) = (30, Some(32), kind != CheckKind::None, kind == CheckKind::Sums);
             let built = words(&build(&rows, d, &ids, &o).unwrap());
-            let magic: &[u8] = if kind == CheckKind::None { b"PROVEN08" } else { b"PROVEN09" };
+            let magic: &[u8] = if kind == CheckKind::None { b"CALIPR08" } else { b"CALIPR09" };
             assert_eq!(&view(&built)[..8], magic);
             let seg = Segment::from_bytes(view(&built)).unwrap();
             assert_eq!(seg.check_kind(), kind);
             let m = model_of(&seg);
             // (the tail's version: 1, as before, for a segment without checks)
-            let tail = m.iter().position(|&w| w == u64::from_le_bytes(*b"PRVMODEL")).unwrap();
+            let tail = m.iter().position(|&w| w == u64::from_le_bytes(*b"CALMODEL")).unwrap();
             assert_eq!(m[tail + 1], if kind == CheckKind::None { 1 } else { 2 });
             let model = crate::Model::from_bytes(&view(&m)[..seg.model_len()]).unwrap();
             assert_eq!(model.check_kind(), kind);
@@ -2416,113 +2404,47 @@ mod tests {
         }
     }
 
-    /// A segment of the format before (PROVEN06, PROVEN07: every level of a row in its record),
-    /// as caches written before hold it, is read as it is: it answers as the same rows built now
-    /// (PROVEN08, PROVEN09: the same records, and the first level again in sections of its own),
-    /// bit for bit, exact or not, under a filter, with rows added; its stored checks are the new
-    /// one's (a unit is the same bytes wherever it lies),
-    /// its damage reported (`a_damaged_byte_in_the_format_before_is_reported`); resealed, it is
-    /// the same bytes. Folded, or made again from its model, it is written in the new format, the
-    /// same bytes as the new one's, its check kind kept.
+    /// Rows in records: every level of a row in its record, and the first level again in sections of
+    /// its own, row for row the same bytes; the copies keep a section a level. Resealed, the segment
+    /// is the same bytes; folded with rows added, it keeps its layout and check kind and finds every
+    /// row.
     #[test]
     #[cfg_attr(miri, ignore = "builds of thousands of rows: tests/miri.rs reaches the same unsafe code on small ones")]
-    fn a_segment_of_the_format_before_is_read_and_folded_into_the_new() {
+    fn rows_in_records_keep_the_first_level_twice() {
         let (n, built, d) = (5000, 4200, 160);
         let rows = data(n, d, 31);
         let ids: Vec<u64> = (0..n as u64).map(|i| 9 + 2 * i).collect();
         for (kind, copies) in [CheckKind::None, CheckKind::Crc, CheckKind::Sums].into_iter().flat_map(|k| [(k, 0.0), (k, 0.1)]) {
             let mut o = BuildOptions::default();
             (o.metric, o.copies, o.lists, o.sketch, o.checks, o.check_sums) = (Metric::Cosine, copies, 50, Some(32), kind != CheckKind::None, kind == CheckKind::Sums);
-            let (old, new) = (words(&build::build_as(&rows[..built * d], d, &ids[..built], &o, Layout::Records).unwrap()), words(&build(&rows[..built * d], d, &ids[..built], &o).unwrap()));
-            let magic: [&[u8]; 2] = if kind == CheckKind::None { [b"PROVEN06", b"PROVEN08"] } else { [b"PROVEN07", b"PROVEN09"] };
-            assert!(view(&old)[..8] == *magic[0] && view(&new)[..8] == *magic[1], "{kind:?}");
-            let (a, b) = (Segment::from_bytes(view(&old)).unwrap(), Segment::from_bytes(view(&new)).unwrap());
-            assert!(a.check_kind() == kind && b.check_kind() == kind);
-            // (before: every level in the records; now the same records, and the first level again
-            // in sections of its own, row for row the same bytes)
-            for s in [&a, &b] {
-                assert!(s.levels.iter().all(|l| !l.dense_rows()) && s.first_level_past_sketches().is_empty() && s.records().unwrap().len() == built * s.levels[0].stride);
-            }
-            assert!(!a.first_twice() && b.first_twice() && a.levels[0].stride == b.levels[0].stride);
+            let new = words(&build(&rows[..built * d], d, &ids[..built], &o).unwrap());
+            let magic: &[u8] = if kind == CheckKind::None { b"CALIPR08" } else { b"CALIPR09" };
+            assert!(view(&new)[..8] == *magic, "{kind:?}");
+            let b = Segment::from_bytes(view(&new)).unwrap();
+            assert!(b.check_kind() == kind && b.first_twice());
+            assert!(b.levels.iter().all(|l| !l.dense_rows()) && b.first_level_past_sketches().is_empty() && b.records().unwrap().len() == built * b.levels[0].stride);
             let (f, r) = (&b.swept[0], &b.levels[0]);
             assert!((0..built).all(|p| f.row(p) == r.row(p) && bytes(f.num(p)) == bytes(r.num(p))), "{kind:?}: the first level's two places differ");
-            assert!([&a, &b].iter().all(|s| s.read_by_row().len() == 3 + 2 * (s.levels.len() - 1) && s.read_by_row()[2].as_ptr() == s.records().unwrap().as_ptr()), "the ids, the copies' ids, the records, the copies' levels past the first");
-            assert!(a.copies.ids.is_empty() == (copies == 0.0) && a.copies.levels.iter().all(|l| l.dense_rows()), "the copies keep a section a level");
-            if let (Some(x), Some(y)) = (&a.checks, &b.checks) {
-                let same = match (x.stored, y.stored) {
-                    (Stored::Crc { lists, rows, copies }, Stored::Crc { lists: l, rows: r, copies: c }) => lists == l && rows == r && copies == c,
-                    (Stored::Sums { lists, rows, copies }, Stored::Sums { lists: l, rows: r, copies: c }) => lists == l && rows == r && copies == c,
-                    _ => false,
-                };
-                assert!(same && (0..SMALL).all(|i| i == HEAD || x.small[i] == y.small[i]), "{kind:?}: the stored checks differ");
-            }
-            // the same answers, bit for bit
+            assert!(b.read_by_row().len() == 3 + 2 * (b.levels.len() - 1) && b.read_by_row()[2].as_ptr() == b.records().unwrap().as_ptr(), "the ids, the copies' ids, the records, the copies' levels past the first");
+            assert!(b.copies.ids.is_empty() == (copies == 0.0) && b.copies.levels.iter().all(|l| l.dense_rows()), "the copies keep a section a level");
             let encoded: Vec<crate::Encoded> = rows[built * d..].chunks_exact(d).map(|v| b.encode(v).unwrap()).collect();
             let added = |i: usize| {
                 let e = &encoded[i];
                 crate::Added { id: ids[built + i], list: e.list, norm: e.norm, codes: &e.codes, numbers: &e.numbers, sketch: &e.sketch, sketch_numbers: e.sketch_numbers }
             };
-            let filter: Vec<u64> = (0..built.div_ceil(64)).map(|i| 0x3333_3333_3333_3333u64.rotate_left(i as u32)).collect();
-            let key = |hits: Vec<crate::Hit>| hits.iter().map(|h| (h.id, h.lower.to_bits(), h.upper.to_bits())).collect::<Vec<_>>();
-            let answers = |s: &Segment| {
-                let extra = crate::Extra::new(s, n - built, added);
-                let mut sc = Scratch::default();
-                let mut out = Vec::new();
-                for q in rows.chunks_exact(d).step_by(211) {
-                    for (probes, tail) in [(0, 1.0), (3, 1.0), (12, 1.0), (3, 0.5), (12, 0.35)] {
-                        for f in [None, Some(&filter[..])] {
-                            out.push(key(s.search_also(q, 10, probes, Tolerance::default(), f, tail, &[(&extra, None)], &mut sc)));
-                            assert!(sc.damage().is_none());
-                        }
-                    }
-                }
-                out
-            };
-            let want = answers(&b);
-            assert!(want.iter().all(|h| !h.is_empty()));
-            assert!(answers(&a) == want, "{kind:?}, copies {copies}: the format before answers otherwise");
             // resealed: the same bytes
-            let mut again = old.clone();
+            let mut again = new.clone();
             if kind != CheckKind::None {
                 crate::reseal(view_mut(&mut again)).unwrap();
             }
-            assert!(again == old, "{kind:?}: resealed, other bytes");
-            // folded, or made again from its model: the new format, the new one's bytes
-            let folded = |s: &Segment| {
-                let fold = s.fold(None, &[]);
-                let mut out = vec![0u64; fold.len().div_ceil(8)];
-                fold.write(&mut view_mut(&mut out)[..fold.len()]).unwrap();
-                view(&out)[..fold.len()].to_vec()
-            };
-            let fa = folded(&a);
-            assert!(fa[..8] == *magic[1] && fa == folded(&b), "{kind:?}: folded, not the new format's bytes");
-            struct Words(Vec<u64>, usize);
-            impl AsMut<[u8]> for Words {
-                fn as_mut(&mut self) -> &mut [u8] {
-                    &mut view_mut(&mut self.0)[..self.1]
-                }
-            }
-            if copies == 0.0 {
-                // (a segment with copies has no model)
-                let m = model_of(&a);
-                let model = crate::Model::from_bytes(&view(&m)[..a.model_len()]).unwrap();
-                assert!(model.check_kind() == kind);
-                let input = Placed(&rows, d, a.ids.iter().map(|&id| ((id - 9) / 2) as usize).collect());
-                let remade = model.reencode_to(a.ids, &input, |len| Ok(Words(vec![0u64; len.div_ceil(8)], len))).unwrap();
-                assert!(view(&remade.0)[..remade.1] == view(&new)[..remade.1] && remade.1 <= view(&new).len(), "{kind:?}: made again from its model, not the new format's bytes");
-            }
-            // (with the rows added since: the same bytes as the new one's fold of them)
-            let folded = |s: &Segment| {
-                let extra = crate::Extra::new(s, n - built, added);
-                let fold = s.fold(None, &[(&extra, None)]);
-                let mut out = vec![0u64; fold.len().div_ceil(8)];
-                fold.write(&mut view_mut(&mut out)[..fold.len()]).unwrap();
-                (out, fold.len())
-            };
-            let (out, len) = folded(&a);
-            assert!(view(&out)[..len] == view(&folded(&b).0)[..len], "{kind:?}: folded with rows added, not the new format's bytes");
+            assert!(again == new, "{kind:?}: resealed, other bytes");
+            // folded with the rows added since
+            let extra = crate::Extra::new(&b, n - built, added);
+            let fold = b.fold(None, &[(&extra, None)]);
+            let (mut out, len) = (vec![0u64; fold.len().div_ceil(8)], fold.len());
+            fold.write(&mut view_mut(&mut out)[..len]).unwrap();
             let f = Segment::from_bytes(&view(&out)[..len]).unwrap();
-            assert!(view(&out)[..8] == *magic[1] && f.check_kind() == kind && f.rows() == n && f.first_twice());
+            assert!(view(&out)[..8] == *magic && f.check_kind() == kind && f.rows() == n && f.first_twice());
             let mut sc = Scratch::default();
             for (i, q) in rows.chunks_exact(d).enumerate().step_by(397) {
                 let hits = f.search(q, 3, 0, Tolerance::default(), None, &mut sc);
@@ -2532,8 +2454,8 @@ mod tests {
     }
 
     /// One level (16 coordinates) with sketches: in records, a record holding the one level, which
-    /// is also the first, kept again in its own sections; the magic PROVEN09. It searches, folds
-    /// as PROVEN09, and damage to a row's level, in its record or in the first level's sections, is
+    /// is also the first, kept again in its own sections; the magic CALIPR09. It searches, folds
+    /// as CALIPR09, and damage to a row's level, in its record or in the first level's sections, is
     /// reported by the search that reads it there (its id is part of the unit: the level is the
     /// last).
     #[test]
@@ -2546,7 +2468,7 @@ mod tests {
         (o.lists, o.sketch) = (20, Some(16));
         let built = words(&build(&rows, d, &ids, &o).unwrap());
         let seg = Segment::from_bytes(view(&built)).unwrap();
-        assert!(view(&built)[..8] == *b"PROVEN09" && seg.levels.len() == 1 && seg.first_twice() && seg.sketch.is_some() && seg.records().is_some() && seg.first_level_past_sketches().is_empty());
+        assert!(view(&built)[..8] == *b"CALIPR09" && seg.levels.len() == 1 && seg.first_twice() && seg.sketch.is_some() && seg.records().is_some() && seg.first_level_past_sketches().is_empty());
         let q = &rows[77 * d..][..d];
         let mut sc = Scratch::default();
         for (probes, tail) in [(0, 1.0), (5, 0.5)] {
@@ -2558,7 +2480,7 @@ mod tests {
         let mut out = vec![0u64; fold.len().div_ceil(8)];
         fold.write(&mut view_mut(&mut out)[..fold.len()]).unwrap();
         let f = Segment::from_bytes(&view(&out)[..fold.len()]).unwrap();
-        assert!(view(&out)[..8] == *b"PROVEN09" && f.first_twice());
+        assert!(view(&out)[..8] == *b"CALIPR09" && f.first_twice());
         assert!(f.search(q, 3, 0, Tolerance::default(), None, &mut sc).iter().any(|h| h.id == 77) && sc.damage().is_none());
         let p = seg.ids.iter().position(|&id| id == 77).unwrap();
         for (place, probes) in [(seg.swept[0].row(p).as_ptr(), 0), (seg.levels[0].row(p).as_ptr(), 5)] {
@@ -2570,7 +2492,7 @@ mod tests {
         }
     }
 
-    /// Where the first level lies twice (PROVEN09), a search that reads lists whole (exact, at a
+    /// Where the first level lies twice (CALIPR09), a search that reads lists whole (exact, at a
     /// share of 1, `within`) reads and checks its rows' first level in the first level's own
     /// sections, and bounds a row that goes past every level with that copy too: not with its
     /// record's, which it never reads, so damage there changes nothing it returns. (The bounds
@@ -2595,7 +2517,7 @@ mod tests {
             let base = view(&built);
             let seg = Segment::from_bytes(base).unwrap();
             let nl = seg.levels.len();
-            assert!(base[..8] == *b"PROVEN09" && seg.first_twice() && (d == 32) == (nl == 1) && (nl > 1 || seg.levels[0].hi < d), "{d} dimensions: {nl} levels");
+            assert!(base[..8] == *b"CALIPR09" && seg.first_twice() && (d == 32) == (nl == 1) && (nl > 1 || seg.levels[0].hi < d), "{d} dimensions: {nl} levels");
             let p = 123;
             let query = &rows[(seg.ids[p] - 1000) as usize * d..][..d];
             let mut sc = Scratch::default();

@@ -1,4 +1,4 @@
-//! Levels of 4-bit codes past the first, and segments of the format before them: every bound
+//! Levels of 4-bit codes past the first, and segments with none: every bound
 //! still holds and scoring the returned rows still gives exactly the true top k, on data made to
 //! make a 4-bit code as wrong as it can be.
 
@@ -221,7 +221,7 @@ fn added_and_folded_rows_keep_codes_of_four_bits() {
         let folded_words = aligned(&out);
         // (rows with sketches: a fold keeps them in records, the first level again in sections of
         // its own, each level's word with its bits, and checksums of what a search reads)
-        assert_eq!(folded_words[0], u64::from_le_bytes(*b"PROVEN09"), "a fold keeps records");
+        assert_eq!(folded_words[0], u64::from_le_bytes(*b"CALIPR09"), "a fold keeps records");
         assert_eq!(folded_words[8..11].iter().map(|w| (w & 0xffff_ffff, w >> 32)).collect::<Vec<_>>(), [(16, 8), (32, 4), (32, 4)], "a fold keeps the levels of 4 bits");
         let folded = segment(&folded_words);
         assert_eq!(folded.rows(), n);
@@ -239,16 +239,14 @@ fn added_and_folded_rows_keep_codes_of_four_bits() {
     }
 }
 
-/// A segment of the format before levels had bits (PROVEN04: every level int8, its header word
-/// its width alone) is what a build with no level of 4 bits still writes, so readers of that
-/// format read it; and it searches as the same segment said in the new format (PROVEN05, every
-/// level's word saying 8 bits): the same rows and bounds, bit for bit. A build with a level of 4
-/// bits writes PROVEN05, which readers of the format before refuse by its magic. (Builds with
+/// A build in sections with no level of 4 bits writes CALIPR04 (every level int8, its header word
+/// its width alone); it searches as the same segment said as CALIPR05 (every level's word saying
+/// 8 bits): the same rows and bounds, bit for bit. A build with a level of 4 bits writes CALIPR05. (Builds with
 /// sketches keep rows in records, the first level again in sections of its own, with checksums,
-/// PROVEN09, unless asked not to; so does a fold of rows with sketches, whatever it folds, with the
-/// read checks its segment had: none here, PROVEN08.)
+/// CALIPR09, unless asked not to; so does a fold of rows with sketches, whatever it folds, with the
+/// read checks its segment had: none here, CALIPR08.)
 #[test]
-fn a_segment_of_the_format_before_opens_and_searches_as_before() {
+fn int8_levels_search_alike_under_both_marks() {
     let (n, d) = (3000, 64);
     let rows = data(n, d, 21, 1.0);
     let ids: Vec<u64> = (0..n as u64).collect();
@@ -256,10 +254,10 @@ fn a_segment_of_the_format_before_opens_and_searches_as_before() {
     (o.metric, o.records) = (Metric::Cosine, false);
     let before = aligned(&build(&rows, d, &ids, &o).unwrap());
     let nl = before[6] as usize;
-    assert_eq!(before[0], u64::from_le_bytes(*b"PROVEN04"), "a build of int8 levels is written as before");
+    assert_eq!(before[0], u64::from_le_bytes(*b"CALIPR04"), "a build of int8 levels");
     assert!((0..nl).all(|i| before[8 + i] >> 32 == 0 && before[8 + i] % 16 == 0), "its levels' words are their widths");
     let mut now = before.clone();
-    now[0] = u64::from_le_bytes(*b"PROVEN05");
+    now[0] = u64::from_le_bytes(*b"CALIPR05");
     (0..nl).for_each(|i| now[8 + i] |= 8 << 32);
     let (a, b) = (segment(&now), segment(&before));
     assert_eq!(calipers::ids_at(bytes(&before)).unwrap(), calipers::ids_at(bytes(&now)).unwrap());
@@ -273,18 +271,18 @@ fn a_segment_of_the_format_before_opens_and_searches_as_before() {
         }
     }
     // A fold of it keeps its rows in records (it has sketches); a build with a level of 4 bits
-    // and no records is PROVEN05.
+    // and no records is CALIPR05.
     assert!(b.sketch_bytes() > 0);
     let fold = b.fold(None, &[]);
     let mut out = vec![0u8; fold.len()];
     fold.write(&mut out).unwrap();
-    assert_eq!(aligned(&out)[0], u64::from_le_bytes(*b"PROVEN08"), "a fold keeps records, and no read checks where there were none");
+    assert_eq!(aligned(&out)[0], u64::from_le_bytes(*b"CALIPR08"), "a fold keeps records, and no read checks where there were none");
     let mut sections = options(Metric::Cosine, &[16, 16, 32], &[8, 8, 4]);
     sections.records = false;
     let four = aligned(&build(&rows, d, &ids, &sections).unwrap());
-    assert_eq!(four[0], u64::from_le_bytes(*b"PROVEN05"));
+    assert_eq!(four[0], u64::from_le_bytes(*b"CALIPR05"));
     assert_eq!(four[8..11].iter().map(|w| (w & 0xffff_ffff, w >> 32)).collect::<Vec<_>>(), [(16, 8), (16, 8), (32, 4)]);
-    // A segment of the earlier format cannot say a level is of 4 bits: its words are widths.
+    // CALIPR04 cannot say a level is of 4 bits: its words are widths.
     let mut odd = before.clone();
     odd[8 + nl - 1] |= 4 << 32;
     assert!(Segment::from_bytes(bytes(&odd)).is_err());
@@ -305,7 +303,7 @@ fn refuses_levels_it_cannot_read() {
         assert!(Segment::from_bytes(bytes(&bad)).is_err(), "word {word} = {value:x}");
     }
     let mut bad = words.clone();
-    bad[0] = u64::from_le_bytes(*b"PROVEN11");
+    bad[0] = u64::from_le_bytes(*b"CALIPR11");
     let err = Segment::from_bytes(bytes(&bad)).err().unwrap();
     assert!(err.to_string().contains("format version"), "{err}");
     assert!(calipers::ids_at(bytes(&bad)).is_err());
@@ -316,7 +314,7 @@ fn refuses_levels_it_cannot_read() {
 
 /// `four_bit_tail`: the last two levels made one block, half of it (rounded down to 32) at 4 bits.
 /// Byte for byte the build given those levels and bits, and exact; fewer than three levels, or a
-/// block under 64 coordinates, stay int8 (the format before 4-bit levels).
+/// block under 64 coordinates, stay int8.
 #[test]
 fn a_four_bit_tail_is_the_build_of_its_levels() {
     let (rows, queries) = (data(3000, 128, 129, 1.0), data(20, 128, 131, 1.0));
@@ -335,7 +333,7 @@ fn a_four_bit_tail_is_the_build_of_its_levels() {
             let want = build(&rows, 128, &ids, &options(metric, &want_levels, &want_bits)).unwrap();
             assert!(made == want, "not the build of levels {want_levels:?} of {want_bits:?} bits ({what})");
             let sketched = segment(&aligned(&made)).sketch_bytes() > 0;
-            let magic: &[u8] = if sketched { b"PROVEN09" } else if want_bits.contains(&4) { b"PROVEN05" } else { b"PROVEN04" };
+            let magic: &[u8] = if sketched { b"CALIPR09" } else if want_bits.contains(&4) { b"CALIPR05" } else { b"CALIPR04" };
             assert_eq!(&made[..8], magic, "{what}");
             check(&rows, 128, &o, &queries, &what);
         }

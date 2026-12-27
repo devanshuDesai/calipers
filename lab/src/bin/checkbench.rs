@@ -1,5 +1,5 @@
 //! What a segment's read checks cost a search: the same segment searched with its checks and
-//! without them (the same bytes read as `PROVEN08`, which checks nothing: its first word written
+//! without them (the same bytes read as `CALIPR08`, which checks nothing: its first word written
 //! in place between passes), in one process, the two alternated (A B B A, `--rounds` times),
 //! unfiltered and under a filter that keeps one row in F (at random), at some lists or every list
 //! (probes 0, which proves). Each case also says its recall (against the true 10 nearest kept
@@ -91,11 +91,11 @@ fn main() {
     drop(bytes);
     // Both sides read the same bytes, so neither gains from where its copy happens to lie (two
     // copies gave overheads a few points apart from one process to the next): with its checks
-    // under the read checks' magic, without them under the same layout's without checks (PROVEN08
-    // for PROVEN09, PROVEN06 for PROVEN07, which check nothing), written in place, the segment
+    // under the read checks' magic, without them under the same layout's without checks (CALIPR08
+    // for CALIPR09, which checks nothing), written in place, the segment
     // opened again at each switch (which reads a few KB).
     let checked = words[0];
-    let unchecked = u64::from_le_bytes(if checked == u64::from_le_bytes(*b"PROVEN07") { *b"PROVEN06" } else { *b"PROVEN08" });
+    let unchecked = u64::from_le_bytes(*b"CALIPR08");
     macro_rules! open {
         ($on:expr) => {{
             words[0] = if $on { checked } else { unchecked };

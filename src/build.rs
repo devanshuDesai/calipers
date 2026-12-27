@@ -4,7 +4,7 @@
 //! rotated coordinates, what each code got wrong, the norms of the uncovered coordinates, and how
 //! far the stored basis is from orthonormal.
 
-use crate::{pack4, CheckKind, Metric, FIXED, MAGIC, MAGIC_04, MAGIC_06, MAGIC_07, MAGIC_08, MAGIC_09, MAGIC_10, MAX_LEVELS};
+use crate::{pack4, CheckKind, Metric, FIXED, MAGIC, MAGIC_04, MAGIC_08, MAGIC_09, MAGIC_10, MAX_LEVELS};
 #[cfg(miri)]
 use crate::miri::{matmul, prelude::*};
 #[cfg(not(miri))]
@@ -86,13 +86,10 @@ pub struct BuildOptions {
     /// the records only, 608 in sections). On by default; a fold, and a segment made again from its
     /// model, always keep this layout where there are sketches.
     ///
-    /// Builds before it kept the first level in the records only (`MAGIC_06`); such segments are
-    /// read as before, and folded into this layout. Against them, on Cohere 1M in memory (15,627
-    /// lists, read checks on both, the segments searched in turn in one process): an exact search
-    /// takes 0.42 of the time, a search of 256 or 1,024 lists that proves 0.86 and 0.70, one of
-    /// 64 to 4,096 lists at a share of 0.5 0.98 to 1.01 (the median round of 16). Not all in
-    /// memory (1,000 lists, 256-bit sketches, 40 to 320 lists), a search at a share of 0.5 reads
-    /// as many 4 KiB pages of row data as theirs, and one at a share of 1 0.53 to 0.86 times them.
+    /// The own sections are for the exact search: on Cohere 1M in memory (15,627 lists, read checks),
+    /// against the first level in the records alone, it takes 0.42 of the time, a search of 256 or
+    /// 1,024 lists that proves 0.86 and 0.70, and one of 64 to 4,096 lists at a share of 0.5 0.98 to
+    /// 1.01 (the median round of 16).
     pub records: bool,
     /// The most bytes of the segment one pass of the encoding writes into (0: no limit). The
     /// encoding writes each row at its place, in list order, so one pass over the rows in the
@@ -662,11 +659,7 @@ pub(crate) fn bytes_of<T>(v: &[T]) -> &[u8] {
 pub(crate) enum Layout {
     /// A section a level, its rows side by side (`MAGIC_04`, `MAGIC`).
     Sections,
-    /// Every level of a row in the row's record (`MAGIC_06`, `MAGIC_07`): what builds with
-    /// sketches wrote before `FirstTwice`. Read as before; written now only by tests, as a segment
-    /// of that format.
-    Records,
-    /// Every level of a row in the row's record, as `Records`, and the rows' first level once more
+    /// Every level of a row in the row's record, and the rows' first level once more
     /// in a section of codes and one of numbers of its own, its rows side by side (`MAGIC_08`,
     /// `MAGIC_09`): what builds with sketches write.
     FirstTwice,
@@ -676,7 +669,6 @@ impl Layout {
     /// The layout of a segment of this magic.
     pub(crate) fn of(magic: u64) -> Layout {
         match magic {
-            MAGIC_06 | MAGIC_07 => Layout::Records,
             MAGIC_08 | MAGIC_09 | MAGIC_10 => Layout::FirstTwice,
             _ => Layout::Sections,
         }
@@ -698,8 +690,6 @@ impl Layout {
     fn magic(self, checks: bool, four: bool, short: bool) -> u64 {
         match (self, checks) {
             (Layout::Sections, _) => if four { MAGIC } else { MAGIC_04 },
-            (Layout::Records, false) => MAGIC_06,
-            (Layout::Records, true) => MAGIC_07,
             (Layout::FirstTwice, false) => MAGIC_08,
             (Layout::FirstTwice, true) => if short { MAGIC_10 } else { MAGIC_09 },
         }
@@ -723,7 +713,7 @@ impl Layout {
 /// first level again, its codes and its numbers, row after row as in a section a level
 /// (`first_at`).
 ///
-/// With `checks` other than none (and rows in records), `MAGIC_07` or `MAGIC_09`: after those
+/// With `checks` other than none (and rows in records), `MAGIC_09`: after those
 /// sections, the read checks' (`check`): the sections read whole, per list (four u32 for CRCs,
 /// eight u64 for sums), per row and per copy (a u32 a level for CRCs, a u64 for sums), which
 /// `check::seal` fills once the rest is written. A row's first level has one checksum for both of
@@ -880,19 +870,6 @@ pub fn build_to<B: AsMut<[u8]>>(vectors: &[f32], d: usize, ids: &[u64], o: &Buil
 /// byte, as `build_to` makes of the same floats in a slice. Rows that are not all finite are
 /// refused (as soon as one is read, before `make` is called).
 pub fn build_rows<R: Rows + ?Sized, B: AsMut<[u8]>>(input: &R, ids: &[u64], o: &BuildOptions, make: impl FnOnce(usize) -> io::Result<B>) -> io::Result<B> {
-    build_laid(input, ids, o, make, Layout::FirstTwice)
-}
-
-/// `build`, its rows laid out as `laid` says where they lie in records: a segment of the format
-/// before `MAGIC_08` (`Layout::Records`), which builds no longer write, for tests that read one.
-#[cfg(test)]
-pub(crate) fn build_as(vectors: &[f32], d: usize, ids: &[u64], o: &BuildOptions, laid: Layout) -> io::Result<Vec<u8>> {
-    build_laid(&Slice { vectors, d }, ids, o, |len| Ok(vec![0u8; len]), laid)
-}
-
-/// `build_rows`, its rows laid out as `laid` says where they lie in records (`BuildOptions::records`
-/// and sketches): tests make segments of the format before `MAGIC_08` (`Layout::Records`) so.
-pub(crate) fn build_laid<R: Rows + ?Sized, B: AsMut<[u8]>>(input: &R, ids: &[u64], o: &BuildOptions, make: impl FnOnce(usize) -> io::Result<B>, laid: Layout) -> io::Result<B> {
     let (n, d) = (ids.len(), input.dim());
     if d == 0 || n == 0 || input.len() != n {
         return Err(invalid(format!("{} rows of {d} floats are not the {n} rows named", input.len())));
@@ -1064,7 +1041,7 @@ pub(crate) fn build_laid<R: Rows + ?Sized, B: AsMut<[u8]>>(input: &R, ids: &[u64
     // The bytes are laid out before the rows are encoded, so each row is written once, where it stays.
     let nl = levels.len();
     let small: [&[u8]; 6] = [bytes_of(&mean), bytes_of(&basis), bytes_of(&step), bytes_of(&cent_codes), bytes_of(&cent_meta), bytes_of(&off)];
-    let laid = if o.records && sk > 0 { laid } else { Layout::Sections };
+    let laid = if o.records && sk > 0 { Layout::FirstTwice } else { Layout::Sections };
     // (the int16 copy of the basis, where asked and where the segment keeps read checks in
     // records with the first level twice: `MAGIC_10`; none where no bound is proved)
     let short = (o.short_basis && o.check_kind() != CheckKind::None && laid == Layout::FirstTwice).then(|| crate::scan::ShortMade::of(&basis, d)).flatten().map(|s| s.section());

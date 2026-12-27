@@ -102,8 +102,7 @@ fn main() {
         // The same bytes read without their read checks: under the magic of the same layout
         // without them (and saved so by `--save`).
         let unchecked: &[u8; 8] = match &bytes[..8] {
-            b"PROVEN09" => b"PROVEN08",
-            b"PROVEN07" => b"PROVEN06",
+            b"CALIPR09" => b"CALIPR08",
             _ => panic!("--unchecked: the segment keeps no read checks"),
         };
         bytes[..8].copy_from_slice(unchecked);

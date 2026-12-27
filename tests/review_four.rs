@@ -1,8 +1,8 @@
-//! Adversarial review of 87646c5 (levels of 4-bit codes past the first, PROVEN05): every attack is
+//! Adversarial review of 87646c5 (levels of 4-bit codes past the first, CALIPR05): every attack is
 //! checked against brute force. A search of every list must return rows whose bounds hold the true
 //! distance and which, scored, give exactly the true top k; a search of some lists must still hand
 //! back true bounds; `within` must miss nothing inside its radius; a fold must bound its rows as
-//! the segment and the added rows did; a malformed or truncated PROVEN05 must be refused or read
+//! the segment and the added rows did; a malformed or truncated CALIPR05 must be refused or read
 //! without a panic.
 //!
 //! `REVIEW_SEEDS` (default 600) sets how many random cases each of the four fuzz threads runs;
@@ -396,7 +396,7 @@ fn fuzz_case(seed: u64, dig: &mut u64, all8: bool) -> Result<String, String> {
     let words = aligned(&bytes);
     let seg = Segment::from_bytes(as_bytes(&words)).map_err(|e| format!("{what}: the build does not open: {e}"))?;
     let four = bits.contains(&4);
-    let magic = if seg.sketch_bytes() > 0 && o.records { *b"PROVEN09" } else if four { *b"PROVEN05" } else { *b"PROVEN04" };
+    let magic = if seg.sketch_bytes() > 0 && o.records { *b"CALIPR09" } else if four { *b"CALIPR05" } else { *b"CALIPR04" };
     if words[0] != u64::from_le_bytes(magic) {
         return Err(format!("{what}: magic {:x}", words[0]));
     }
@@ -611,7 +611,7 @@ fn tiny_segments_and_last_rows() {
 
 /// The rows' spread at the edges the build accepts (about 1e-12 and 1e12 from the mean), the
 /// queries far beyond it: f32 sums of terms near |a| bmax ~ 1e29. Each case is built twice, with a
-/// 4-bit level and with every level int8 (the format before); a failure of both is reported, not
+/// 4-bit level and with every level int8; a failure of both is reported, not
 /// failed on (see `far_queries_relative_to_the_spread`: the final f64 bounds are not rounded
 /// outward, so once |a| / bmax passes about 1e12 they can miss the true distance by an ulp,
 /// int8 or not). A failure of the 4-bit build alone fails.
@@ -938,7 +938,7 @@ fn a_tolerance_still_holds() {
 }
 
 // ---------------------------------------------------------------------------------------------
-// 5. the format: malformed and truncated PROVEN05
+// 5. the format: malformed and truncated CALIPR05
 
 fn small_four() -> (Vec<f32>, usize, Vec<u64>) {
     let mut rng = Rng(18);
@@ -967,7 +967,7 @@ fn search_survives(seg: &Segment, d: usize) -> Result<(), String> {
     .map_err(|p| format!("{:?}", p.downcast_ref::<String>().map(|s| s.as_str()).or(p.downcast_ref::<&str>().copied())))
 }
 
-/// Every prefix of a PROVEN05 segment: refused, or (only within the trailing padding) opened and
+/// Every prefix of a CALIPR05 segment: refused, or (only within the trailing padding) opened and
 /// searched without a panic.
 #[test]
 fn a_truncated_segment_is_refused_without_a_panic() {
@@ -989,7 +989,7 @@ fn a_truncated_segment_is_refused_without_a_panic() {
     assert!(opened.iter().all(|&l| l + 64 > bytes.len()), "prefixes short of the last section open: {:?}", &opened[..opened.len().min(5)]);
 }
 
-/// Each header and section-table word of a PROVEN05 segment set to values chosen to break it (and
+/// Each header and section-table word of a CALIPR05 segment set to values chosen to break it (and
 /// random ones): from_bytes must not panic; whatever it opens must search without a panic.
 #[test]
 fn a_corrupt_header_is_refused_without_a_panic() {
@@ -1036,9 +1036,9 @@ fn nibbles_of_minus_eight_are_read_without_a_panic() {
     let n = seg.rows();
     let nl = words[6] as usize;
     let mut bad = words.clone();
-    // (rows in records, PROVEN08 or 09: a row's codes of a level every record; else a section a
-    // level. The first level's own sections of PROVEN08 hold int8 codes only.)
-    let records = words[0] == u64::from_le_bytes(*b"PROVEN08") || words[0] == u64::from_le_bytes(*b"PROVEN09");
+    // (rows in records, CALIPR08 or 09: a row's codes of a level every record; else a section a
+    // level. The first level's own sections of CALIPR08 hold int8 codes only.)
+    let records = words[0] == u64::from_le_bytes(*b"CALIPR08") || words[0] == u64::from_le_bytes(*b"CALIPR09");
     let rec: usize = (0..nl).map(|i| 16 + ((words[8 + i] & 0xffff_ffff) * (words[8 + i] >> 32) / 8) as usize).sum();
     for i in 1..nl {
         let (at, len) = (words[24 + 2 * (7 + 2 * i)] as usize, words[24 + 2 * (7 + 2 * i) + 1] as usize);
@@ -1049,10 +1049,10 @@ fn nibbles_of_minus_eight_are_read_without_a_panic() {
             b.iter_mut().enumerate().for_each(|(j, x)| *x = if (16 * r + j) % 3 == 0 { 0 } else { 0xf0 });
         }
     }
-    // (read as the format before checksums, which would refuse these codes: what is tried here is
+    // (read as the layout without checksums, which would refuse these codes: what is tried here is
     // how the kernels read them)
     if records {
-        bad[0] = u64::from_le_bytes(*b"PROVEN08");
+        bad[0] = u64::from_le_bytes(*b"CALIPR08");
     }
     let seg = segment(&bad);
     search_survives(&seg, d).unwrap();
@@ -1060,7 +1060,7 @@ fn nibbles_of_minus_eight_are_read_without_a_panic() {
 
 /// Queries far from rows of ordinary spread (|a| / bmax from 1e6 to 1e18, while |a| bmax stays far
 /// under the 1e30 past which a search gives up): where does a bound first miss the true distance,
-/// and is the top k then still right? The same for every level int8 (the format before) and with
+/// and is the top k then still right? The same for every level int8 and with
 /// a 4-bit level, so a failure that is not the 4-bit levels' shows as such.
 #[test]
 fn far_queries_relative_to_the_spread() {
@@ -1130,7 +1130,7 @@ fn the_candidate_default_layout_is_exact() {
         let words = aligned(&build(&rows[..built * d], d, &(0..built as u64).collect::<Vec<_>>(), &o).unwrap());
         // (rows with sketches: in records, the first level again in sections of its own, with
         // checksums)
-        assert_eq!(words[0], u64::from_le_bytes(*b"PROVEN09"));
+        assert_eq!(words[0], u64::from_le_bytes(*b"CALIPR09"));
         let seg = segment(&words);
         let qs = queries_of(&mut rng, &rows[..built * d], d, 0, 12);
         let mut dig = 0;
